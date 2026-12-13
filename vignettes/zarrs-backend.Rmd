@@ -515,6 +515,83 @@ Cloud stores are read-only through zarrs. Credentials, alternate endpoints
 `storage_options`, and the differences between the `s3://` and HTTPS routes are
 covered in `vignette("remote-stores")`.
 
+## Icechunk repositories
+
+[Icechunk](https://icechunk.io) adds version control (branches, tags and
+snapshots) and virtual chunks to Zarr V3. `IcechunkStore` reads an Icechunk
+repository at a branch, tag or snapshot through the zarrs backend, using the
+`zarrs_icechunk` crate. The store is read-only and needs the opt-in
+`icechunk` feature: install from source with
+`PIZZARR_FEATURES=s3,gcs,icechunk` (rustc >= 1.95). There is no pure-R
+fallback, so the examples below run only when the feature is compiled in.
+The feature has a cost: it roughly doubles the Rust build time, adds about
+9 MB to the installed package, and needs a C compiler for the `aws-lc-sys`
+crate that its cloud backends use.
+
+The examples below use the small repositories pizzarr's tests read. In
+`basic.icechunk`, the `version` array holds 1 at tag `v1`, 2 at the tip of
+`main` and 3 on branch `dev`.
+
+```{r, eval=has_zarrs && ("icechunk" %in% pizzarr_compiled_features())}
+ic_dir <- tempfile("icechunk_")
+utils::unzip(system.file("extdata/fixtures/icechunk/icechunk.zip",
+                         package = "pizzarr"), exdir = ic_dir)
+repo <- file.path(ic_dir, "basic.icechunk")
+
+read_version <- function(store) {
+  zarr_open_array(store, path = "version")$get_item("...")$data
+}
+read_version(IcechunkStore$new(repo))                  # branch "main"
+read_version(IcechunkStore$new(repo, branch = "dev"))
+read_version(IcechunkStore$new(repo, tag = "v1"))
+
+refs <- jsonlite::read_json(file.path(ic_dir, "refs.json"))
+read_version(IcechunkStore$new(repo, snapshot = refs$v1))
+```
+
+Once open, an `IcechunkStore` works like any other store:
+
+```{r, eval=has_zarrs && ("icechunk" %in% pizzarr_compiled_features())}
+g <- zarr_open_group(IcechunkStore$new(repo))
+g$get_attrs()$to_list()$title
+g$get_item("int32_zstd")$get_item(list(slice(1, 2), slice(1, 3)))$data
+```
+
+Virtual chunks are bytes in other files that the repository references.
+pizzarr reads them only from the URL prefixes listed in
+`virtual_chunk_containers`; without that, the read fails. Here the
+repository's container named `fixtures` is pointed at the directory the
+referenced file was unzipped to (a `file:///` URL, which also works for
+Windows paths):
+
+```{r, eval=has_zarrs && ("icechunk" %in% pizzarr_compiled_features())}
+chunk_dir <- normalizePath(file.path(ic_dir, "virtual-source"), winslash = "/")
+containers <- list(list(name = "fixtures"))
+names(containers) <- paste0("file:///", sub("^/", "", chunk_dir), "/")
+store <- IcechunkStore$new(file.path(ic_dir, "virtual.icechunk"),
+                           virtual_chunk_containers = containers)
+zarr_open_array(store, path = "v")$get_item("...")$data
+```
+
+A container the repository declares is authorized by its prefix alone (only
+`anonymous` applies). Its endpoint and other store settings come from the
+repository, and pizzarr sends your environment credentials there unless
+`anonymous = TRUE`, so authorize containers only for repositories you trust.
+
+Remote repositories take `s3://`, `gs://` or `https://` URLs, with
+`storage_options` for public buckets and S3 settings. Credentials otherwise
+come from the environment, as for `S3Store` and `GcsStore`:
+
+```{r, eval=FALSE}
+store <- IcechunkStore$new(
+  "s3://icechunk-public-data/v1/era5_weatherbench2",
+  storage_options = list(region = "us-east-1", anonymous = TRUE)
+)
+zarr_open_group(store, path = "1x721x1440")
+```
+
+See `?IcechunkStore` for every option.
+
 ## C/F order handling
 
 zarrs stores data in C-order (row-major), while R uses F-order (column-major).

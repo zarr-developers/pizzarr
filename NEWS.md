@@ -1,3 +1,20 @@
+# pizzarr (development version)
+
+## Icechunk
+
+* New `IcechunkStore` reads [Icechunk](https://icechunk.io) repositories at a
+  branch, tag or snapshot through the zarrs backend, from local paths and
+  `file://`, `s3://`, `gs://` and `https://` URLs (#196). The store is
+  read-only and works with `zarr_open()`, `zarr_open_group()` and
+  `zarr_open_array()`. Virtual chunks are read only from the locations passed
+  in `virtual_chunk_containers`.
+* It needs the new opt-in `icechunk` Cargo feature (the `icechunk` and
+  `zarrs_icechunk` crates): build from source with
+  `PIZZARR_FEATURES=s3,gcs,icechunk` and rustc >= 1.95. Default builds and the
+  CRAN tier are unchanged; there, `IcechunkStore$new()` raises an error that
+  says how to enable the feature. `pizzarr_compiled_features()` reports
+  `"icechunk"` when it is compiled in.
+
 # pizzarr 0.2.2
 
 (developed with the assistance of Claude Opus 5.5)
