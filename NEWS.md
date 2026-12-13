@@ -15,6 +15,14 @@
   says how to enable the feature. `pizzarr_compiled_features()` reports
   `"icechunk"` when it is compiled in.
 
+## Windows
+
+* The Windows build no longer links with `-Wl,--allow-multiple-definition`.
+  c-blosc's own pthread emulation is made local to its object file instead, so
+  other C code (MinGW's winpthreads, used by aws-lc in icechunk builds) keeps
+  the real pthread functions. With the duplicate definitions resolved
+  silently, icechunk builds crashed when R exited.
+
 # pizzarr 0.2.2
 
 (developed with the assistance of Claude Opus 5.5)
