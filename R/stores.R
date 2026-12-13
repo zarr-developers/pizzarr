@@ -928,3 +928,256 @@ GcsStore <- R6::R6Class("GcsStore",
     }
   )
 )
+
+#' @title IcechunkStore Class
+#' @docType class
+#' @description
+#' Reads an [Icechunk](https://icechunk.io) repository at a branch, tag or
+#' snapshot through the zarrs Rust backend. The store is read-only.
+#'
+#' @details
+#' `IcechunkStore` needs the zarrs backend built with the opt-in `icechunk`
+#' Cargo feature: install pizzarr from source with
+#' `PIZZARR_FEATURES=s3,gcs,icechunk` (rustc >= 1.95). Check with
+#' `"icechunk" %in% pizzarr_compiled_features()`. There is no pure-R
+#' fallback, so on other installations `$new()` raises an error.
+#'
+#' Creating the store opens a read-only session. A branch is resolved to
+#' its tip at that moment, and the store keeps reading that snapshot; create
+#' a new store to see later commits. Array reads go through the zarrs fast
+#' path; metadata and selections the fast path does not handle are read key
+#' by key through the same session.
+#'
+#' `url` is a local path, or a `file://`, `s3://`, `gs://` or `https://`
+#' URL. `storage_options` is a named list. All entries are optional, and an
+#' entry that does not apply to the scheme of `url` is an error:
+#'
+#' \describe{
+#'   \item{`anonymous`}{`TRUE` for unsigned requests to a public bucket
+#'     (`s3://` and `gs://`).}
+#'   \item{`region`, `endpoint_url`, `allow_http`}{S3 client settings.
+#'     `endpoint_url` selects an S3-compatible service; `allow_http` allows
+#'     an `http://` endpoint.}
+#' }
+#'
+#' Unless `anonymous` is set, credentials come from the environment, as for
+#' [S3Store] (`AWS_*` variables, profiles, instance metadata) and [GcsStore]
+#' (`GOOGLE_*` variables).
+#'
+#' Virtual chunks are read only from the locations you authorize.
+#' `virtual_chunk_containers` is a named list whose names are URL prefixes
+#' ending in `/` (`"s3://bucket/data/"`, `"gs://bucket/"`, `"file:///data/"`
+#' or `"https://host/path/"`) and whose values are option lists, as for
+#' `storage_options`. Each prefix may appear once and must be a virtual chunk
+#' container the repository declares; only `anonymous` applies to it, because
+#' its store settings (endpoint, region) are saved in the repository.
+#' Authorizing such a container sends your environment credentials (unless
+#' `anonymous = TRUE`) to the endpoint the repository configures, so only
+#' authorize containers of repositories you trust. Alternatively, an option
+#' list with `name` points the repository's container of that name (which
+#' resolves relative `vcc://name/...` references) at the prefix, with the
+#' given options; the repository must have a container with that name.
+#'
+#' @format [R6::R6Class] inheriting from [Store]. Not cloneable: each store
+#'   owns one session.
+#' @family Store classes
+#' @seealso `vignette("zarrs-backend")` for a worked example.
+#' @examples
+#' if ("icechunk" %in% pizzarr_compiled_features()) {
+#'   # The repositories pizzarr's tests use.
+#'   dir <- tempfile()
+#'   zip <- system.file("extdata/fixtures/icechunk/icechunk.zip",
+#'                      package = "pizzarr")
+#'   utils::unzip(zip, exdir = dir)
+#'   repo <- file.path(dir, "basic.icechunk")
+#'
+#'   store <- IcechunkStore$new(repo, tag = "v1")
+#'   g <- zarr_open_group(store)
+#'   g$get_item("version")$get_item("...")$data
+#'
+#'   # Read virtual chunks from virtual-source/, pointing the repository's
+#'   # "fixtures" container there.
+#'   chunk_dir <- normalizePath(file.path(dir, "virtual-source"),
+#'                              winslash = "/")
+#'   containers <- list(list(name = "fixtures"))
+#'   names(containers) <- paste0("file:///", sub("^/", "", chunk_dir), "/")
+#'   store <- IcechunkStore$new(
+#'     file.path(dir, "virtual.icechunk"),
+#'     virtual_chunk_containers = containers
+#'   )
+#'   zarr_open_array(store, path = "v")$get_item("...")$data
+#' }
+#' \dontrun{
+#' # A public repository on S3.
+#' store <- IcechunkStore$new(
+#'   "s3://icechunk-public-data/v1/era5_weatherbench2",
+#'   storage_options = list(region = "us-east-1", anonymous = TRUE)
+#' )
+#' zarr_open_group(store, path = "1x721x1440")
+#' }
+#' @rdname IcechunkStore
+#' @export
+IcechunkStore <- R6::R6Class("IcechunkStore",
+  inherit = Store,
+  cloneable = FALSE,
+  private = list(
+    url = NULL,
+    ref = NULL,
+    id = NULL,
+    # The value contains_item() fetched, so a following get_item() of the
+    # same key does not fetch it again.
+    last = NULL,
+    #' @keywords internal
+    finalize = function() {
+      if (!is.null(private$id)) zarrs_close_store(private$id)
+    }
+  ),
+  public = list(
+    #' @description
+    #' Open a read-only session on an Icechunk repository.
+    #' @param url (`character(1)`)\cr
+    #'   Local path, or `file://`, `s3://`, `gs://` or `https://` URL of the
+    #'   repository.
+    #' @param branch,tag,snapshot (`character(1)`)\cr
+    #'   The version to read: a branch, a tag or a snapshot id. Give at most
+    #'   one; the default is `branch = "main"`.
+    #' @param storage_options (`list()`)\cr
+    #'   Named list of storage options. See Details.
+    #' @param virtual_chunk_containers (`list()`)\cr
+    #'   Named list mapping virtual chunk URL prefixes to option lists. See
+    #'   Details.
+    initialize = function(url, branch = NULL, tag = NULL, snapshot = NULL,
+                          storage_options = list(),
+                          virtual_chunk_containers = list()) {
+      super$initialize()
+      has_icechunk <- .pizzarr_env$zarrs_available &&
+        "icechunk" %in% zarrs_compiled_features()
+      if (!has_icechunk) {
+        stop(
+          "FeatureNotCompiled(icechunk): IcechunkStore needs the zarrs ",
+          "backend built with the opt-in 'icechunk' feature.\n",
+          "  Install pizzarr from source with ",
+          "PIZZARR_FEATURES=s3,gcs,icechunk (rustc >= 1.95);\n",
+          "  see vignette(\"zarrs-backend\").",
+          call. = FALSE
+        )
+      }
+      ref <- Filter(Negate(is.null),
+                    list(branch = branch, tag = tag, snapshot = snapshot))
+      if (length(ref) > 1L) {
+        stop("ValueError(give at most one of branch, tag or snapshot)",
+             call. = FALSE)
+      }
+      if (length(ref) == 0L) ref <- list(branch = "main")
+      check_single_string(url, "url")
+      check_single_string(ref[[1L]], names(ref))
+      prefixes <- names(virtual_chunk_containers)
+      if (anyDuplicated(prefixes[nzchar(prefixes)])) {
+        stop("ValueError(duplicate virtual_chunk_containers prefix: ",
+             paste(unique(prefixes[duplicated(prefixes)]), collapse = ", "),
+             ")", call. = FALSE)
+      }
+      containers <- lapply(virtual_chunk_containers, function(o) {
+        if (length(o) == 0L) NULL else o  # encodes as {}, not []
+      })
+      private$url <- url
+      private$ref <- ref
+      private$writeable <- FALSE
+      private$erasable <- FALSE
+      private$id <- without_call(zarrs_icechunk_open(
+        url, names(ref), ref[[1L]],
+        icechunk_json(storage_options), icechunk_json(containers)
+      ))
+    },
+    #' @description
+    #' Get an item from the store.
+    #' @param key (`character(1)`)\cr
+    #'   The item key.
+    #' @return The item data in a vector of type raw.
+    get_item = function(key) {
+      last <- private$last
+      private$last <- NULL
+      value <- if (!is.null(last) && identical(last$key, key)) {
+        last$value
+      } else {
+        without_call(zarrs_get_key(private$id, key))
+      }
+      if (is.null(value)) stop("KeyError: ", key)
+      value
+    },
+    #' @description
+    #' Determine whether the store contains an item.
+    #' @param key (`character(1)`)\cr
+    #'   The item key.
+    #' @return `TRUE` or `FALSE`.
+    contains_item = function(key) {
+      value <- without_call(zarrs_get_key(private$id, key))
+      private$last <- list(key = key, value = value)
+      !is.null(value)
+    },
+    #' @description
+    #' Not supported: the store is read-only.
+    #' @param key (`character(1)`)\cr
+    #'   The item key.
+    #' @param value (`raw()`)\cr
+    #'   The item value.
+    #' @return Never returns.
+    set_item = function(key, value) {
+      stop("ReadOnlyError(IcechunkStore)")
+    },
+    #' @description
+    #' List the children of a path.
+    #' @param path (`character(1)`)\cr
+    #'   Path within the store, or `NA` for the root.
+    #' @return Sorted character vector of child keys and prefixes.
+    listdir = function(path = NA) {
+      prefix <- if (is_na(path)) "" else normalize_storage_path(path)
+      res <- without_call(zarrs_list_dir(private$id, prefix))
+      entries <- sort(c(res$keys, res$prefixes))
+      if (nzchar(prefix) && length(entries) == 0L) stop("KeyError: ", path)
+      entries
+    },
+    #' @description
+    #' Close the session. Reading from the store afterwards is an error.
+    #' @return `NULL` (invisibly).
+    close = function() {
+      zarrs_close_store(private$id)
+      invisible(NULL)
+    },
+    #' @description
+    #' Return the identifier the zarrs backend knows the session by.
+    #' @return A character string.
+    get_store_identifier = function() {
+      private$id
+    },
+    #' @description
+    #' Print a human-readable summary of the store.
+    #' @param ... Ignored.
+    #' @return `self` (invisibly).
+    print = function(...) {
+      # Drop any query string: it can hold credentials.
+      url <- sub("\\?.*$", "", private$url)
+      cat(paste0("<IcechunkStore> ", url, " @ ", names(private$ref), " ",
+                 private$ref[[1L]], "\n"))
+      invisible(self)
+    }
+  )
+)
+
+# Re-raise an error from the zarrs backend without the internal call, so
+# users see the message rather than e.g. `zarrs_icechunk_open(url, ...)`.
+without_call <- function(expr) {
+  tryCatch(expr, error = function(e) stop(conditionMessage(e), call. = FALSE))
+}
+
+check_single_string <- function(x, name) {
+  if (!is.character(x) || length(x) != 1L || is.na(x)) {
+    stop("TypeError(", name, " must be a single string)", call. = FALSE)
+  }
+}
+
+# Encode IcechunkStore options as a JSON object for the zarrs backend.
+icechunk_json <- function(x) {
+  if (length(x) == 0L) return("{}")
+  as.character(jsonlite::toJSON(x, auto_unbox = TRUE))
+}
