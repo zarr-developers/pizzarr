@@ -11,7 +11,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use zarrs_storage::{ReadableStorage, ReadableWritableListableStorage};
+#[cfg(feature = "icechunk")]
+use zarrs_storage::ListableStorage;
+use zarrs_storage::{ReadableListableStorage, ReadableStorage, ReadableWritableListableStorage};
 
 use crate::error::PizzarrError;
 
@@ -19,24 +21,40 @@ use crate::error::PizzarrError;
 ///
 /// Filesystem stores implement all three trait families (Readable,
 /// Writable, Listable) and get stored as `ReadWriteList`. HTTP stores
-/// are read-only and get stored as `ReadOnly`.
+/// are read-only and get stored as `ReadOnly`. Read-only Icechunk
+/// sessions can also list, and get stored as `ReadList`.
 #[derive(Clone)]
+#[allow(clippy::enum_variant_names)]
 pub(crate) enum StorageEntry {
     /// Full read-write-list store (e.g., `FilesystemStore`).
     ReadWriteList(ReadableWritableListableStorage),
     /// Read-only store (e.g., `HTTPStore`).
     ReadOnly(ReadableStorage),
+    /// Read-only, listable store (a read-only Icechunk session).
+    #[cfg_attr(not(feature = "icechunk"), allow(dead_code))]
+    ReadList(ReadableListableStorage),
 }
 
 impl StorageEntry {
     /// Get a readable storage handle suitable for `Array::open` and
     /// `retrieve_array_subset`.
     ///
-    /// Both variants satisfy `ReadableStorageTraits`.
+    /// All variants satisfy `ReadableStorageTraits`.
     pub(crate) fn as_readable(&self) -> ReadableStorage {
         match self {
             Self::ReadWriteList(s) => Arc::clone(s) as ReadableStorage,
             Self::ReadOnly(s) => Arc::clone(s),
+            Self::ReadList(s) => Arc::clone(s) as ReadableStorage,
+        }
+    }
+
+    /// Get a listable storage handle, or `None` if the store cannot list.
+    #[cfg(feature = "icechunk")]
+    pub(crate) fn as_listable(&self) -> Option<ListableStorage> {
+        match self {
+            Self::ReadWriteList(s) => Some(Arc::clone(s) as ListableStorage),
+            Self::ReadList(s) => Some(Arc::clone(s) as ListableStorage),
+            Self::ReadOnly(_) => None,
         }
     }
 
@@ -50,7 +68,7 @@ impl StorageEntry {
     ) -> std::result::Result<ReadableWritableListableStorage, PizzarrError> {
         match self {
             Self::ReadWriteList(s) => Ok(Arc::clone(s)),
-            Self::ReadOnly(_) => Err(PizzarrError::StoreReadOnly {
+            Self::ReadOnly(_) | Self::ReadList(_) => Err(PizzarrError::StoreReadOnly {
                 url: url.to_string(),
             }),
         }

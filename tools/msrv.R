@@ -91,6 +91,25 @@ extract_semver <- function(ver) {
 # get the MSRV
 msrv <- extract_semver(rustc_ver)
 
+# The opt-in icechunk Cargo feature needs a newer rustc than the rest of the
+# package. Require it only when PIZZARR_FEATURES asks for icechunk; the
+# version is the icechunk crates' rust-version, kept in src/rust/Cargo.toml.
+requested <- strsplit(Sys.getenv("PIZZARR_FEATURES"), "[,[:space:]]+")[[1]]
+if ("icechunk" %in% requested) {
+  cargo_toml <- readLines("src/rust/Cargo.toml")
+  icechunk_line <- grep("^icechunk-rust-version", cargo_toml, value = TRUE)
+  icechunk_msrv <- if (length(icechunk_line) == 1L) {
+    extract_semver(icechunk_line)
+  } else {
+    NA
+  }
+  if (is.na(icechunk_msrv)) {
+    stop("src/rust/Cargo.toml needs one `icechunk-rust-version = \"x.y\"` ",
+         "line under [package.metadata.pizzarr] for the icechunk feature.")
+  }
+  msrv <- icechunk_msrv
+}
+
 # extract current version
 current_rust_version <- extract_semver(rustc_version)
 

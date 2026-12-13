@@ -121,6 +121,7 @@ R CMD INSTALL
 |------|---------|
 | `src/rust/Cargo.toml` | Rust dependencies: extendr-api, zarrs, serde_json, etc. |
 | `src/rust/src/lib.rs` | `#[extendr]` functions + `extendr_module!` |
+| `src/rust/src/icechunk_store.rs` | Read-only Icechunk sessions (feature `icechunk`) |
 | `src/entrypoint.c` | Forwards `R_init_pizzarr` -> `R_init_pizzarr_extendr` |
 | `src/Makevars.in` | Unix build template (substituted by config.R) |
 | `src/Makevars.win.in` | Windows build template |
@@ -175,8 +176,20 @@ ships pure R via `tools/cran-build.sh`.
 ### Store cache
 
 `store_cache.rs` maps normalized URLs to opened zarrs stores. Stores
-persist until explicitly removed. The `StorageEntry` enum holds both
-read-write (filesystem) and read-only (HTTP) handles.
+persist until explicitly removed. The `StorageEntry` enum holds
+read-write-list (filesystem, object_store) handles, read-only (HTTP)
+handles, and read-only listable (`ReadList`) handles for Icechunk
+sessions; only `ReadWriteList` can be written.
+
+### Icechunk sessions
+
+`icechunk_store.rs` (feature `icechunk`) opens a read-only Icechunk
+session and caches it as a `ReadList` entry under a unique
+`icechunk+<url>@<kind>:<value>#<n>` identifier (query strings removed).
+Unlike URL-backed stores, a session cannot be reopened from its
+identifier: `store_open.rs` refuses unknown `icechunk+` identifiers. The R
+`IcechunkStore` class owns the session and closes it on `$close()` or
+garbage collection.
 
 ### JSON-based metadata construction
 
@@ -220,4 +233,9 @@ also documented as comments at the relevant call sites.
 - **`zarrs/sharding` requires `zarrs/crc32c`**: sharding references
   `Crc32cCodec` behind the crc32c feature gate.
 - **`PIZZARR_FEATURES` env var**: controls extra Cargo features at
-  build time. Set to `s3,gcs` for full cloud support.
+  build time. Set to `s3,gcs` for full cloud support (the default), and
+  `s3,gcs,icechunk` to add Icechunk.
+- **`icechunk` feature (opt-in)**: `icechunk` minor releases can break, so
+  it is pinned to `~2.4.0`, matching `zarrs_icechunk` 0.7. Its rustc
+  requirement lives in `[package.metadata.pizzarr] icechunk-rust-version`
+  in Cargo.toml, which `tools/msrv.R` reads when the feature is requested.

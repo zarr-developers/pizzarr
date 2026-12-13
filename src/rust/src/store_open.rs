@@ -9,6 +9,9 @@ use std::sync::Arc;
 use crate::error::PizzarrError;
 use crate::store_cache::{self, StorageEntry};
 
+/// Identifier prefix of Icechunk sessions in the store cache.
+pub(crate) const ICECHUNK_PREFIX: &str = "icechunk+";
+
 /// Open (or reuse) a store for the given URL.
 ///
 /// Supported URL schemes:
@@ -25,6 +28,17 @@ use crate::store_cache::{self, StorageEntry};
 pub(crate) fn open_store(url: &str) -> Result<StorageEntry, PizzarrError> {
     store_cache::get_or_insert(url, |_normalized_url| {
         let trimmed = url.trim_end_matches('/');
+
+        // --- Icechunk: sessions are cached when IcechunkStore$new() opens
+        // them and cannot be reopened from their identifier ---
+        if trimmed.starts_with(ICECHUNK_PREFIX) {
+            return Err(PizzarrError::StoreOpen {
+                url: url.to_string(),
+                reason: "no open Icechunk session; it was closed or never opened. \
+                         Create a new IcechunkStore"
+                    .to_string(),
+            });
+        }
 
         // --- HTTP/HTTPS ---
         if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
