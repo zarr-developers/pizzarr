@@ -1,5 +1,9 @@
 # pizzarr (development version)
 
+* `HttpStore` reads V3 inline consolidated metadata from the root `zarr.json`,
+  allowing groups to be listed and child metadata to be read without additional
+  HTTP requests.
+
 ## Icechunk
 
 * New `IcechunkStore` reads [Icechunk](https://icechunk.io) repositories at a
