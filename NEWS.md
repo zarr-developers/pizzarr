@@ -3,6 +3,15 @@
 * `HttpStore` reads V3 inline consolidated metadata from the root `zarr.json`,
   allowing groups to be listed and child metadata to be read without additional
   HTTP requests.
+* `zarr_open()` and `zarr_open_array()` open V3 arrays that use the
+  `sharding_indexed` codec and read and write them through zarrs (#198).
+  Without zarrs, opening one stops with a message naming the missing backend.
+  Selections zarrs cannot take (step > 1, fancy indexing, `MemoryStore`) and
+  metadata rewrites (resize, fill value) stop for sharded arrays.
+* Arrays at the root of a store never reached zarrs: their path was `NA` and
+  the error was swallowed by the R-native fallback. They now use zarrs.
+  8-byte integer arrays stay on the R-native path, since the bridge carries
+  them as doubles and loses the `integer64` class.
 
 # pizzarr 0.2.2
 
