@@ -170,11 +170,11 @@ test_that("IcechunkStore reads every dtype and codec", {
     int8_plain = list(type = "integer", add = 0),
     int16_gzip = list(type = "integer", add = 0),
     int32_zstd = list(type = "integer", add = 0),
-    int64_blosc = list(type = "double", add = 0),
+    int64_blosc = list(type = "double", add = 0, int64 = TRUE),
     uint8_plain = list(type = "integer", add = 0),
     uint16_gzip = list(type = "integer", add = 0),
     uint32_zstd = list(type = "double", add = 0),
-    uint64_blosc = list(type = "double", add = 0),
+    uint64_blosc = list(type = "double", add = 0, int64 = TRUE),
     float32_zstd = list(type = "double", add = 0.5),
     float64_gzip = list(type = "double", add = 0.5)
   )
@@ -183,8 +183,14 @@ test_that("IcechunkStore reads every dtype and codec", {
     # uint64 warns that bit64 is signed; the fixture values are small.
     x <- suppressWarnings(read_all(store, name))
     expect_type(x, cases[[name]]$type)
-    expect_equal(as.vector(x), as.vector(expected), info = name)
     expect_equal(dim(x), c(6L, 5L), info = name)
+    if (isTRUE(cases[[name]]$int64) && requireNamespace("bit64", quietly = TRUE)) {
+      # 8-byte integers take the R-native path and come back as integer64;
+      # as.vector() would drop the class and expose the raw bits.
+      expect_s3_class(x, "integer64")
+      x <- as.numeric(x)
+    }
+    expect_equal(as.vector(x), as.vector(expected), info = name)
     expect_equal(as.vector(zarrs_read_all(store, name)), as.vector(expected),
                  info = name)
   }
