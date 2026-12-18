@@ -35,9 +35,9 @@ jobs:
           - {os: macos-latest,   r: 'release'}
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,   r: 'release'}
-          # The opt-in icechunk feature (IcechunkStore).
-          - {os: ubuntu-latest,   r: 'release', features: 's3,gcs,icechunk'}
-          - {os: windows-latest, r: 'release', features: 's3,gcs,icechunk'}
+          # The default features include icechunk (IcechunkStore); keep one
+          # build without it, as with a rustc older than icechunk needs.
+          - {os: ubuntu-latest,   r: 'release', features: 's3,gcs'}
     steps:
       - uses: actions/checkout@v3
 

@@ -12,11 +12,13 @@
   read-only and works with `zarr_open()`, `zarr_open_group()` and
   `zarr_open_array()`. Virtual chunks are read only from the locations passed
   in `virtual_chunk_containers`.
-* It needs the new opt-in `icechunk` Cargo feature (the `icechunk` and
-  `zarrs_icechunk` crates): build from source with
-  `PIZZARR_FEATURES=s3,gcs,icechunk` and rustc >= 1.95. Default builds and the
-  CRAN tier are unchanged; there, `IcechunkStore$new()` raises an error that
-  says how to enable the feature. `pizzarr_compiled_features()` reports
+* It uses the new `icechunk` Cargo feature (the `icechunk` and
+  `zarrs_icechunk` crates), which is now part of the default feature set:
+  the r-universe binaries include it, and so does a source build with
+  rustc >= 1.95 (with an older rustc the default build leaves it out, and
+  `PIZZARR_FEATURES=s3,gcs` builds without it). The CRAN and WebR builds are
+  pure R and do not have it; there, `IcechunkStore$new()` raises an error
+  that points to r-universe. `pizzarr_compiled_features()` reports
   `"icechunk"` when it is compiled in.
 
 ## Windows

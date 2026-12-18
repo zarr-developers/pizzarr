@@ -967,9 +967,9 @@ GcsStore <- R6::R6Class("GcsStore",
 #' snapshot through the zarrs Rust backend. The store is read-only.
 #'
 #' @details
-#' `IcechunkStore` needs the zarrs backend built with the opt-in `icechunk`
-#' Cargo feature: install pizzarr from source with
-#' `PIZZARR_FEATURES=s3,gcs,icechunk` (rustc >= 1.95). Check with
+#' `IcechunkStore` needs the zarrs backend with the `icechunk` Cargo
+#' feature. The r-universe binaries include it, and so does a source build
+#' with rustc >= 1.95; the CRAN and WebR builds (pure R) do not. Check with
 #' `"icechunk" %in% pizzarr_compiled_features()`. There is no pure-R
 #' fallback, so on other installations `$new()` raises an error.
 #'
@@ -1086,9 +1086,10 @@ IcechunkStore <- R6::R6Class("IcechunkStore",
       if (!has_icechunk) {
         stop(
           "FeatureNotCompiled(icechunk): IcechunkStore needs the zarrs ",
-          "backend built with the opt-in 'icechunk' feature.\n",
-          "  Install pizzarr from source with ",
-          "PIZZARR_FEATURES=s3,gcs,icechunk (rustc >= 1.95);\n",
+          "backend with the 'icechunk' feature, which this installation ",
+          "lacks.\n",
+          "  Install pizzarr from r-universe (see pizzarr_upgrade()), or ",
+          "build it from source with rustc >= 1.95;\n",
           "  see vignette(\"zarrs-backend\").",
           call. = FALSE
         )

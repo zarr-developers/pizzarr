@@ -520,13 +520,14 @@ covered in `vignette("remote-stores")`.
 [Icechunk](https://icechunk.io) adds version control (branches, tags and
 snapshots) and virtual chunks to Zarr V3. `IcechunkStore` reads an Icechunk
 repository at a branch, tag or snapshot through the zarrs backend, using the
-`zarrs_icechunk` crate. The store is read-only and needs the opt-in
-`icechunk` feature: install from source with
-`PIZZARR_FEATURES=s3,gcs,icechunk` (rustc >= 1.95). There is no pure-R
-fallback, so the examples below run only when the feature is compiled in.
-The feature has a cost: it roughly doubles the Rust build time, adds about
-9 MB to the installed package, and needs a C compiler for the `aws-lc-sys`
-crate that its cloud backends use.
+`zarrs_icechunk` crate. The store is read-only and needs the `icechunk`
+feature. The r-universe binaries include it, and a source build includes it
+by default when rustc >= 1.95; the CRAN and WebR builds are pure R and do
+not. There is no pure-R fallback, so the examples below run only when the
+feature is compiled in. When you build from source, the feature roughly
+doubles the Rust build time, adds about 9 MB to the installed package, and
+needs a C compiler for the `aws-lc-sys` crate that its cloud backends use;
+`PIZZARR_FEATURES=s3,gcs` builds without it.
 
 The examples below use the small repositories pizzarr's tests read. In
 `basic.icechunk`, the `version` array holds 1 at tag `v1`, 2 at the tip of

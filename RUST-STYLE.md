@@ -233,9 +233,11 @@ also documented as comments at the relevant call sites.
 - **`zarrs/sharding` requires `zarrs/crc32c`**: sharding references
   `Crc32cCodec` behind the crc32c feature gate.
 - **`PIZZARR_FEATURES` env var**: controls extra Cargo features at
-  build time. Set to `s3,gcs` for full cloud support (the default), and
-  `s3,gcs,icechunk` to add Icechunk.
-- **`icechunk` feature (opt-in)**: `icechunk` minor releases can break, so
+  build time. The default is `s3,gcs,icechunk` (cloud stores and
+  Icechunk); set `s3,gcs` to build without Icechunk.
+- **`icechunk` feature (default)**: `icechunk` minor releases can break, so
   it is pinned to `~2.4.0`, matching `zarrs_icechunk` 0.7. Its rustc
   requirement lives in `[package.metadata.pizzarr] icechunk-rust-version`
-  in Cargo.toml, which `tools/msrv.R` reads when the feature is requested.
+  in Cargo.toml. `tools/msrv.R` reads it: the default features include
+  icechunk only when the installed rustc meets it, and an explicit
+  `PIZZARR_FEATURES` that names icechunk requires it.

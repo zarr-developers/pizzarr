@@ -13,9 +13,9 @@ Reads an \href{https://icechunk.io}{Icechunk} repository at a branch, tag or
 snapshot through the zarrs Rust backend. The store is read-only.
 }
 \details{
-\code{IcechunkStore} needs the zarrs backend built with the opt-in \code{icechunk}
-Cargo feature: install pizzarr from source with
-\verb{PIZZARR_FEATURES=s3,gcs,icechunk} (rustc >= 1.95). Check with
+\code{IcechunkStore} needs the zarrs backend with the \code{icechunk} Cargo
+feature. The r-universe binaries include it, and so does a source build
+with rustc >= 1.95; the CRAN and WebR builds (pure R) do not. Check with
 \code{"icechunk" \%in\% pizzarr_compiled_features()}. There is no pure-R
 fallback, so on other installations \verb{$new()} raises an error.
 

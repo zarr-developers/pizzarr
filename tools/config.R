@@ -72,12 +72,23 @@ if (!is_not_cran) {
 .profile <- ifelse(is_debug, "", "--release")
 
 # PIZZARR_FEATURES env var enables extra Cargo features. When unset, default
-# to "s3,gcs" so every Rust build ships with cloud store + blosc + sharding
-# support. The CRAN tier is the pure-R tarball produced by tools/cran-build.sh
-# (src/ stripped), so this default never reaches CRAN — it only affects builds
-# that actually compile Rust (r-universe binaries, local source installs).
+# to "s3,gcs,icechunk" so every Rust build ships with cloud store + blosc +
+# sharding support and IcechunkStore. icechunk needs a newer rustc than the
+# rest of the package (tools/msrv.R); with an older rustc the default drops it
+# rather than failing. The CRAN tier is the pure-R tarball produced by
+# tools/cran-build.sh (src/ stripped), so this default never reaches CRAN — it
+# only affects builds that actually compile Rust (r-universe binaries, local
+# source installs).
 if (!nzchar(env_features)) {
-  env_features <- "s3,gcs"
+  if (rust_supports_icechunk) {
+    env_features <- "s3,gcs,icechunk"
+  } else {
+    env_features <- "s3,gcs"
+    message(
+      "rustc ", current_rust_version, " is older than ", icechunk_msrv,
+      ", which the icechunk feature needs: building without IcechunkStore."
+    )
+  }
   message("Defaulting PIZZARR_FEATURES to '", env_features, "'.")
 }
 

@@ -69,7 +69,7 @@ test_that("IcechunkStore errors clearly without the zarrs backend", {
   .pizzarr_env$zarrs_available <- FALSE
   expect_error(
     IcechunkStore$new(tempdir()),
-    "FeatureNotCompiled\\(icechunk\\).*PIZZARR_FEATURES=s3,gcs,icechunk"
+    "FeatureNotCompiled\\(icechunk\\).*r-universe"
   )
 })
 
