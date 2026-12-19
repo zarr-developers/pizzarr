@@ -5,6 +5,11 @@ version = "0.2.2"
 edition = "2021"
 rust-version = "1.91"
 
+# rust-version of icechunk ~2.4 and zarrs_icechunk 0.7. tools/msrv.R reads it
+# and requires it when PIZZARR_FEATURES includes icechunk.
+[package.metadata.pizzarr]
+icechunk-rust-version = "1.95"
+
 [lib]
 crate-type = ["staticlib"]
 name = "pizzarr"
@@ -22,6 +27,10 @@ full = ["http_sync", "dep:zarrs_object_store", "dep:object_store", "dep:tokio",
         "zarrs/zstd", "zarrs/sharding", "zarrs/crc32c", "blosc"]
 s3 = ["full", "object_store/aws"]
 gcs = ["full", "object_store/gcp"]
+# Read-only Icechunk repositories (IcechunkStore). Opt-in: not in `default`
+# and not in tools/config.R's default PIZZARR_FEATURES. Needs the rustc in
+# [package.metadata.pizzarr] icechunk-rust-version.
+icechunk = ["full", "dep:icechunk", "dep:zarrs_icechunk", "dep:serde", "dep:url"]
 
 [dependencies]
 extendr-api = "0.8.2"
@@ -33,6 +42,15 @@ zarrs_http = { version = "0.3", optional = true }
 zarrs_object_store = { version = "0.6", optional = true }
 object_store = { version = "0.13", optional = true, default-features = false }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread"] }
+# icechunk's object_store backends (no icechunk-s3, so not the AWS SDK for
+# Rust); no Azure or redirect storage. object_store 0.14's S3/GCS/HTTP
+# backends bring their own reqwest 0.13 with rustls on aws-lc-rs.
+icechunk = { version = "~2.4.0", optional = true, default-features = false, features = [
+  "object-store-s3", "object-store-gcs", "object-store-http", "object-store-fs",
+] }
+zarrs_icechunk = { version = "0.7.1", optional = true, default-features = false }
+serde = { version = "1", optional = true, features = ["derive"] }
+url = { version = "2", optional = true }
 rayon = "1"
 serde_json = "1"
 thiserror = "2"

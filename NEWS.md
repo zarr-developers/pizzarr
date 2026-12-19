@@ -13,6 +13,31 @@
   8-byte integer arrays stay on the R-native path, since the bridge carries
   them as doubles and loses the `integer64` class.
 
+## Icechunk
+
+* New `IcechunkStore` reads [Icechunk](https://icechunk.io) repositories at a
+  branch, tag or snapshot through the zarrs backend, from local paths and
+  `file://`, `s3://`, `gs://` and `https://` URLs (#196). The store is
+  read-only and works with `zarr_open()`, `zarr_open_group()` and
+  `zarr_open_array()`. Virtual chunks are read only from the locations passed
+  in `virtual_chunk_containers`.
+* It uses the new `icechunk` Cargo feature (the `icechunk` and
+  `zarrs_icechunk` crates), which is now part of the default feature set:
+  the r-universe binaries include it, and so does a source build with
+  rustc >= 1.95 (with an older rustc the default build leaves it out, and
+  `PIZZARR_FEATURES=s3,gcs` builds without it). The CRAN and WebR builds are
+  pure R and do not have it; there, `IcechunkStore$new()` raises an error
+  that points to r-universe. `pizzarr_compiled_features()` reports
+  `"icechunk"` when it is compiled in.
+
+## Windows
+
+* The Windows build no longer links with `-Wl,--allow-multiple-definition`.
+  c-blosc's own pthread emulation is made local to its object file instead, so
+  other C code (MinGW's winpthreads, used by aws-lc in icechunk builds) keeps
+  the real pthread functions. With the duplicate definitions resolved
+  silently, icechunk builds crashed when R exited.
+
 # pizzarr 0.2.2
 
 (developed with the assistance of Claude Opus 5.5)

@@ -33,6 +33,10 @@ mod create;
 mod dtype_dispatch;
 mod error;
 mod http_config;
+// Gated as a whole module, like `runtime`: every item in it uses the optional
+// icechunk crates, so per-item gates would only repeat the same `cfg`.
+#[cfg(feature = "icechunk")]
+mod icechunk_store;
 mod info;
 mod metadata;
 mod retrieve;
@@ -92,6 +96,9 @@ pub(crate) fn compiled_features() -> Vec<String> {
 
     #[cfg(feature = "gcs")]
     features.push("gcs".into());
+
+    #[cfg(feature = "icechunk")]
+    features.push("icechunk".into());
 
     features
 }
@@ -222,6 +229,119 @@ fn zarrs_get_key(store_url: &str, key: &str) -> extendr_api::Result<Robj> {
 #[extendr]
 fn zarrs_close_store(store_url: &str) -> bool {
     store_cache::remove(store_url)
+}
+
+/// List the direct children of a prefix in a store.
+///
+/// Returns a named list with `keys` and `prefixes`, both relative to
+/// `prefix` and without a trailing `/`. Used by `IcechunkStore$listdir()`,
+/// so it is compiled only with the `icechunk` feature, but it lists any
+/// listable store.
+///
+/// # Errors
+///
+/// Returns an R error if the store cannot be opened or listed, or in a
+/// build without the `icechunk` feature.
+/// @param store_url Filesystem path, URL or store identifier.
+/// @param prefix Prefix within the store, `""` for the root.
+/// @noRd
+#[extendr]
+fn zarrs_list_dir(store_url: &str, prefix: &str) -> extendr_api::Result<List> {
+    #[cfg(feature = "icechunk")]
+    {
+        let fail = |reason: String| error::PizzarrError::StoreOpen {
+            url: store_url.to_string(),
+            reason,
+        };
+        let listable = store_open::open_store(store_url)?
+            .as_listable()
+            .ok_or_else(|| fail("store does not support listing".to_string()))?;
+        let prefix = match prefix.trim_matches('/') {
+            "" => String::new(),
+            p => format!("{p}/"),
+        };
+        let store_prefix =
+            zarrs_storage::StorePrefix::new(prefix.as_str()).map_err(|e| fail(e.to_string()))?;
+        // Errors only on storage failures: the filesystem and Icechunk stores
+        // list missing or unreadable prefixes as empty, so tests cannot reach it.
+        let listing = listable
+            .list_dir(&store_prefix)
+            .map_err(|e| fail(e.to_string()))?;
+        let relative = |s: &str| s[prefix.len()..].trim_end_matches('/').to_string();
+        let keys: Vec<String> = listing
+            .keys()
+            .iter()
+            .map(|k| relative(k.as_str()))
+            .collect();
+        let prefixes: Vec<String> = listing
+            .prefixes()
+            .iter()
+            .map(|p| relative(p.as_str()))
+            .collect();
+        Ok(list!(keys = keys, prefixes = prefixes))
+    }
+
+    #[cfg(not(feature = "icechunk"))]
+    {
+        let _ = (store_url, prefix);
+        Err(error::PizzarrError::FeatureNotCompiled {
+            feature: "icechunk".to_string(),
+        }
+        .into())
+    }
+}
+
+/// Open a read-only Icechunk session and cache it.
+///
+/// Opens the repository at `url`, starts a read-only session at the given
+/// branch, tag or snapshot, and caches it under the returned store
+/// identifier. Called by `IcechunkStore$new()`.
+///
+/// # Errors
+///
+/// Returns an R error for a bad URL, ref or options, an unknown ref, a
+/// repository that cannot be opened, or a build without the `icechunk`
+/// feature.
+/// @param url Repository URL or local path.
+/// @param ref_kind One of `"branch"`, `"tag"`, `"snapshot"`.
+/// @param ref_value Branch or tag name, or snapshot id.
+/// @param storage_options_json JSON object of storage options.
+/// @param virtual_chunk_containers_json JSON object mapping container
+///   prefixes to their options.
+/// @noRd
+#[extendr]
+fn zarrs_icechunk_open(
+    url: &str,
+    ref_kind: &str,
+    ref_value: &str,
+    storage_options_json: &str,
+    virtual_chunk_containers_json: &str,
+) -> extendr_api::Result<String> {
+    #[cfg(feature = "icechunk")]
+    {
+        Ok(icechunk_store::open_icechunk(
+            url,
+            ref_kind,
+            ref_value,
+            storage_options_json,
+            virtual_chunk_containers_json,
+        )?)
+    }
+
+    #[cfg(not(feature = "icechunk"))]
+    {
+        let _ = (
+            url,
+            ref_kind,
+            ref_value,
+            storage_options_json,
+            virtual_chunk_containers_json,
+        );
+        Err(error::PizzarrError::FeatureNotCompiled {
+            feature: "icechunk".to_string(),
+        }
+        .into())
+    }
 }
 
 /// Open a zarrs array and return its metadata as an R list.
@@ -395,6 +515,8 @@ extendr_module! {
     fn zarrs_node_exists;
     fn zarrs_get_key;
     fn zarrs_close_store;
+    fn zarrs_list_dir;
+    fn zarrs_icechunk_open;
     fn zarrs_open_array_metadata;
     fn zarrs_runtime_info;
     fn zarrs_set_codec_concurrent_target;

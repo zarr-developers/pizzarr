@@ -1,3 +1,6 @@
+# Environment for the v2/v3 fixture generators. The Icechunk generator
+# (icechunk/generate-icechunk.py) needs Python >= 3.12 with icechunk >= 2.3,
+# zarr >= 3.1 and numpy; see README.md.
 name: pizzarr-fixtures
 dependencies:
 - python==3.10

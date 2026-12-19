@@ -20,6 +20,8 @@ Dtype
 Gzip
 GzipCodec
 HttpStore
+Icechunk
+IcechunkStore
 IntArrayDimIndexer
 IntDimIndexer
 Interop
