@@ -12,6 +12,11 @@
   the error was swallowed by the R-native fallback. They now use zarrs.
   8-byte integer arrays stay on the R-native path, since the bridge carries
   them as doubles and loses the `integer64` class.
+* zarrs reads convert decoded data to R faster and with less memory. The
+  C-order to F-order transpose and the widening to the R type now run in one
+  parallel pass straight into the R vector, and `get_selection()` sets `dim`
+  in place instead of copying with `array()`. A 125M-element float32 read
+  converts about 11x faster on 4 cores (#196).
 
 ## Icechunk
 

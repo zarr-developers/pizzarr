@@ -523,7 +523,9 @@ ZarrArray <- R6::R6Class("ZarrArray",
           # zarrs returns flat F-order data (transposed in Rust).
           # Reshape directly into R array with correct dims.
           zarrs_shape <- vapply(ranges, function(r) r[2L] - r[1L], integer(1))
-          arr <- array(result$data, dim = zarrs_shape)
+          # Set dim in place: array() would copy the whole vector again.
+          arr <- result$data
+          dim(arr) <- zarrs_shape
           # Squeeze scalar dims (IntDimIndexer) to match out_shape.
           # Only apply when out_shape has fewer dims (length-1 dims dropped).
           os <- unlist(out_shape)

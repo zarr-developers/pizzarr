@@ -201,7 +201,10 @@ This decouples from the builder's exact API shape across zarrs versions.
 
 zarrs returns C-order data; R uses F-order. The transpose happens in
 `transpose.rs` -- the R side receives/sends flat F-order data with no
-`aperm()` needed.
+`aperm()` needed. On reads, `retrieve.rs` allocates the R vector first and
+`transpose::c_to_f_into` fills its data slice in one parallel (rayon) pass
+that also widens to the R type, so no intermediate `Vec` or copy into R is
+needed. The rayon workers only write memory; they never call the R API.
 
 ## zarrs API notes
 
