@@ -40,6 +40,13 @@
   because consolidated metadata lists metadata files only. Chunk keys are now
   checked over HTTP.
 
+## R-native writer
+
+* Writing double values into an integer array corrupted chunks that the
+  write only partly covered, such as edge chunks: 4-byte integers were stored
+  as float32 bit patterns and 2-byte integers stopped with "size 2 is
+  unknown". The values are now stored as integers (@mdsumner, #202).
+
 # pizzarr 0.2.2
 
 (developed with the assistance of Claude Opus 5.5)
