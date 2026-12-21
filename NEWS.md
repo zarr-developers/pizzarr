@@ -1,5 +1,10 @@
 # pizzarr (development version)
 
+* Writing double values into an integer dtype no longer corrupts partial
+  (edge) chunks in the R-native writer. The chunk was promoted to double and
+  4-byte integers were stored as float32 bit patterns; 2-byte types stopped
+  with "size 2 is unknown". `NestedArray$set()` now keeps the chunk's storage
+  type.
 * `HttpStore` reads V3 inline consolidated metadata from the root `zarr.json`,
   allowing groups to be listed and child metadata to be read without additional
   HTTP requests.
