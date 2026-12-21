@@ -1,47 +1,44 @@
-# pizzarr (development version)
+# pizzarr 0.3.0
 
-* `HttpStore` reads V3 inline consolidated metadata from the root `zarr.json`,
-  allowing groups to be listed and child metadata to be read without additional
-  HTTP requests.
-* `zarr_open()` and `zarr_open_array()` open V3 arrays that use the
-  `sharding_indexed` codec and read and write them through zarrs (#198).
-  Without zarrs, opening one stops with a message naming the missing backend.
-  Selections zarrs cannot take (step > 1, fancy indexing, `MemoryStore`) and
-  metadata rewrites (resize, fill value) stop for sharded arrays.
-* Arrays at the root of a store never reached zarrs: their path was `NA` and
-  the error was swallowed by the R-native fallback. They now use zarrs.
-  8-byte integer arrays stay on the R-native path, since the bridge carries
-  them as doubles and loses the `integer64` class.
-* zarrs reads convert decoded data to R faster and with less memory. The
-  C-order to F-order transpose and the widening to the R type now run in one
-  parallel pass straight into the R vector, and `get_selection()` sets `dim`
-  in place instead of copying with `array()`. A 125M-element float32 read
-  converts about 11x faster on 4 cores (#196).
+(developed with the assistance of Claude Opus 5.5)
 
 ## Icechunk
 
 * New `IcechunkStore` reads [Icechunk](https://icechunk.io) repositories at a
-  branch, tag or snapshot through the zarrs backend, from local paths and
-  `file://`, `s3://`, `gs://` and `https://` URLs (#196). The store is
-  read-only and works with `zarr_open()`, `zarr_open_group()` and
-  `zarr_open_array()`. Virtual chunks are read only from the locations passed
-  in `virtual_chunk_containers`.
-* It uses the new `icechunk` Cargo feature (the `icechunk` and
-  `zarrs_icechunk` crates), which is now part of the default feature set:
-  the r-universe binaries include it, and so does a source build with
-  rustc >= 1.95 (with an older rustc the default build leaves it out, and
-  `PIZZARR_FEATURES=s3,gcs` builds without it). The CRAN and WebR builds are
-  pure R and do not have it; there, `IcechunkStore$new()` raises an error
-  that points to r-universe. `pizzarr_compiled_features()` reports
-  `"icechunk"` when it is compiled in.
+  branch, tag or snapshot, from local paths and `file://`, `s3://`, `gs://`
+  and `https://` URLs (@jhamman, #197). The store is read-only and works with
+  `zarr_open()`, `zarr_open_group()` and `zarr_open_array()`. Virtual chunks
+  are read only from the locations passed in `virtual_chunk_containers`.
+* The r-universe binaries include it. The CRAN and WebR builds are pure R and
+  do not; there, `IcechunkStore$new()` raises an error that points to
+  r-universe. `pizzarr_compiled_features()` reports `"icechunk"` when it is
+  compiled in. `vignette("zarrs-backend")` covers source builds.
 
-## Windows
+## zarrs backend
 
-* The Windows build no longer links with `-Wl,--allow-multiple-definition`.
-  c-blosc's own pthread emulation is made local to its object file instead, so
-  other C code (MinGW's winpthreads, used by aws-lc in icechunk builds) keeps
-  the real pthread functions. With the duplicate definitions resolved
-  silently, icechunk builds crashed when R exited.
+* `zarr_open()` and `zarr_open_array()` open V3 arrays that use the
+  `sharding_indexed` codec and read and write them through zarrs (#198).
+  Sharded arrays go through zarrs only: opening one without zarrs stops with
+  an error, as do selections zarrs cannot take (step > 1, fancy indexing,
+  `MemoryStore`) and metadata rewrites.
+* Arrays at the root of a store now use zarrs. Their path was `NA` and the
+  resulting error was swallowed by the R-native fallback. 8-byte integer
+  arrays stay on the R-native path, which keeps the `integer64` class.
+* zarrs reads convert to R faster and with less memory: about 11x faster for
+  a 125M-element float32 read on 4 cores (@mdsumner, #200).
+* On Windows, builds that include icechunk crashed when R exited, because
+  c-blosc's pthread emulation replaced MinGW's. It is now local to c-blosc.
+* `Cargo.lock`: `serde_json` and `rustls-webpki` updated, clearing
+  RUSTSEC-2026-0382, -0649, -0650 and -0659.
+
+## HTTP
+
+* `HttpStore` reads V3 inline consolidated metadata from the root `zarr.json`,
+  so groups can be listed and child metadata read without further requests
+  (@bjyberg, #195).
+* `HttpStore` reported every chunk key as missing on a consolidated store,
+  because consolidated metadata lists metadata files only. Chunk keys are now
+  checked over HTTP.
 
 # pizzarr 0.2.2
 
