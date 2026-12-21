@@ -19,6 +19,8 @@
 /// Blocked approach recovers to 260-290 MB/s.
 const BLOCK_SIZE: usize = 64;
 
+use rayon::prelude::*;
+
 /// Transpose a flat vector from C-order to F-order.
 ///
 /// Given `data` laid out in C-order (last index varies fastest) for an
@@ -26,6 +28,10 @@ const BLOCK_SIZE: usize = 64;
 /// F-order (first index varies fastest).
 ///
 /// For 0D or 1D shapes, returns a copy of the input unchanged.
+///
+/// Kept as the reference implementation for tests; the read path uses
+/// [`c_to_f_into`].
+#[cfg(test)]
 pub(crate) fn c_to_f_order<T: Copy>(data: &[T], shape: &[u64]) -> Vec<T> {
     let ndim = shape.len();
 
@@ -46,6 +52,125 @@ pub(crate) fn c_to_f_order<T: Copy>(data: &[T], shape: &[u64]) -> Vec<T> {
     // (output order) to get sequential writes.
     transpose_nd_c_to_f(data, shape)
 }
+
+
+/// Tile edge for the blocked transpose (32 x 32 f64 = 8 KiB per tile).
+const TILE: usize = 32;
+
+/// Fused, parallel C-order to F-order conversion into a caller-owned buffer.
+///
+/// Writes the F-order permutation of `src` (C-order, `shape`) into `dst`,
+/// converting each element with `conv` in the same pass. `dst` is meant to
+/// be the data slice of a freshly allocated R vector, so the whole read
+/// needs no intermediate `Vec` and no copy on the way into R.
+///
+/// Method: length-1 axes are dropped, then the full axis reversal is done
+/// as a cache-blocked 2D transpose between the first and last axes,
+/// repeated for every index of the middle axes. Work is split over blocks
+/// of the last axis, the slowest-varying axis of the F-order output, so
+/// each rayon task owns one contiguous slab of `dst`. The closure must not
+/// call the R API: it runs on rayon worker threads.
+///
+/// # Panics
+///
+/// Panics if `src` and `dst` differ in length.
+pub(crate) fn c_to_f_into<S, D, F>(src: &[S], shape: &[u64], dst: &mut [D], conv: F)
+where
+    S: Copy + Sync,
+    D: Copy + Send,
+    F: Fn(S) -> D + Sync,
+{
+    assert_eq!(src.len(), dst.len());
+    let n = src.len();
+    if n == 0 {
+        return;
+    }
+    // Length-1 axes do not change the memory order: drop them.
+    let shp: Vec<usize> = shape
+        .iter()
+        .map(|&s| s as usize)
+        .filter(|&s| s != 1)
+        .collect();
+    let nd = shp.len();
+    if nd <= 1 {
+        // Same layout: plain (parallel) element conversion.
+        const CH: usize = 1 << 16;
+        dst.par_chunks_mut(CH)
+            .zip(src.par_chunks(CH))
+            .for_each(|(d, s)| {
+                for (o, &i) in d.iter_mut().zip(s) {
+                    *o = conv(i);
+                }
+            });
+        return;
+    }
+
+    // C strides (input) and F strides (output).
+    let mut cs = vec![1usize; nd];
+    for i in (0..nd - 1).rev() {
+        cs[i] = cs[i + 1] * shp[i + 1];
+    }
+    let mut fs = vec![1usize; nd];
+    for i in 1..nd {
+        fs[i] = fs[i - 1] * shp[i - 1];
+    }
+    let n0 = shp[0];
+    let nl = shp[nd - 1];
+    let cs0 = cs[0];
+    let slab = fs[nd - 1]; // output elements per index of the last axis
+    let mid: Vec<usize> = shp[1..nd - 1].to_vec();
+    let mid_in_stride: Vec<usize> = cs[1..nd - 1].to_vec();
+    let mid_out_stride: Vec<usize> = fs[1..nd - 1].to_vec();
+    let nmid: usize = mid.iter().product();
+
+    // Enough tasks to balance across threads, each a whole number of tiles
+    // where possible.
+    let threads = rayon::current_num_threads().max(1);
+    let per_task = (nl.div_ceil(threads * 4)).max(1);
+    let per_task = if per_task >= TILE { per_task.div_ceil(TILE) * TILE } else { per_task };
+
+    dst.par_chunks_mut(slab * per_task)
+        .enumerate()
+        .for_each(|(task, out)| {
+            let x_begin = task * per_task;
+            let x_count = out.len() / slab;
+            let mut idx = vec![0usize; mid.len()];
+            let (mut in_m, mut out_m) = (0usize, 0usize);
+            for _ in 0..nmid {
+                let mut t0 = 0;
+                while t0 < n0 {
+                    let t1 = (t0 + TILE).min(n0);
+                    let mut xl0 = 0;
+                    while xl0 < x_count {
+                        let xl1 = (xl0 + TILE).min(x_count);
+                        for xl in xl0..xl1 {
+                            let x = x_begin + xl;
+                            let ob = xl * slab + out_m;
+                            let ib = in_m + x;
+                            for t in t0..t1 {
+                                out[ob + t] = conv(src[ib + t * cs0]);
+                            }
+                        }
+                        xl0 = xl1;
+                    }
+                    t0 = t1;
+                }
+                // Advance the middle multi-index (C order, last fastest).
+                for d in (0..mid.len()).rev() {
+                    idx[d] += 1;
+                    in_m += mid_in_stride[d];
+                    out_m += mid_out_stride[d];
+                    if idx[d] < mid[d] {
+                        break;
+                    }
+                    in_m -= idx[d] * mid_in_stride[d];
+                    out_m -= idx[d] * mid_out_stride[d];
+                    idx[d] = 0;
+                }
+            }
+        });
+}
+
 
 /// Transpose a flat vector from F-order to C-order.
 ///
@@ -120,6 +245,7 @@ fn transpose_2d<T: Copy>(data: &[T], rows: usize, cols: usize) -> Vec<T> {
 /// C-order source position and copies the element. The source access
 /// pattern is strided but reads are more cache-friendly than scattered
 /// writes due to hardware prefetching.
+#[cfg(test)]
 fn transpose_nd_c_to_f<T: Copy>(data: &[T], shape: &[u64]) -> Vec<T> {
     let ndim = shape.len();
     let n = data.len();
@@ -292,5 +418,35 @@ mod tests {
         let f_data = c_to_f_order(&c_data, &shape);
         let roundtrip = f_to_c_order(&f_data, &shape);
         assert_eq!(roundtrip, c_data);
+    }
+    fn check_into(shape: &[u64]) {
+        let n: usize = shape.iter().map(|&s| s as usize).product();
+        let src: Vec<i32> = (0..n as i32).collect();
+        let want = c_to_f_order(&src, shape);
+        let mut got = vec![0i32; n];
+        c_to_f_into(&src, shape, &mut got, |v| v);
+        assert_eq!(got, want, "shape {shape:?}");
+    }
+
+    #[test]
+    fn test_c_to_f_into_matches_c_to_f_order() {
+        for s in [
+            vec![0u64], vec![7], vec![1, 1], vec![3, 5], vec![100, 150], vec![1, 300],
+            vec![300, 1], vec![2, 3, 4], vec![50, 60, 70], vec![1, 70, 1], vec![2, 1, 3],
+            vec![2, 3, 4, 5], vec![33, 1, 65, 3], vec![5, 4, 3, 2, 7], vec![1000, 2, 3],
+            vec![3, 2, 1000],
+        ] {
+            check_into(&s);
+        }
+    }
+
+    #[test]
+    fn test_c_to_f_into_widens() {
+        let src: Vec<f32> = (0..24).map(|v| v as f32).collect();
+        let shape = [2u64, 3, 4];
+        let want: Vec<f64> = c_to_f_order(&src, &shape).into_iter().map(f64::from).collect();
+        let mut got = vec![0f64; 24];
+        c_to_f_into(&src, &shape, &mut got, f64::from);
+        assert_eq!(got, want);
     }
 }
