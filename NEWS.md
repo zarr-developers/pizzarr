@@ -29,7 +29,10 @@
 * On Windows, builds that include icechunk crashed when R exited, because
   c-blosc's pthread emulation replaced MinGW's. It is now local to c-blosc.
 * `Cargo.lock`: `serde_json` and `rustls-webpki` updated, clearing
-  RUSTSEC-2026-0382, -0649, -0650 and -0659.
+  RUSTSEC-2026-0382, -0649, -0650 and -0659. `rustls` 0.23.45 -> 0.23.49
+  clears four advisories in the TLS client used for HTTPS, S3 and GCS reads
+  (GHSA-c8m5-c952-6cm4, GHSA-h2v8-394m-p7vv, GHSA-w44r-93j7-qv28,
+  GHSA-vp88-798v-h67f).
 
 ## HTTP
 
