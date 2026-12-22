@@ -32,7 +32,8 @@ reference:
     data, or HttpStore for read-only access to remote Zarr stores over HTTPS.
     S3Store and GcsStore mark s3:// and gs:// URLs for the zarrs backend on
     the r-universe tier. See the Remote and Cloud Stores article for
-    credentials and alternate endpoints.
+    credentials and alternate endpoints. IcechunkStore reads Icechunk
+    repositories through the zarrs backend.
 - contents:
   - Store
   - DirectoryStore
@@ -40,6 +41,7 @@ reference:
   - HttpStore
   - S3Store
   - GcsStore
+  - IcechunkStore
 - title: "Compressors and filters"
   desc: >
     Codec classes for compressing and decompressing chunk data. Each codec

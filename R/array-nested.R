@@ -271,6 +271,18 @@ NestedArray <- R6::R6Class("NestedArray",
         stop("Got unexpected type for value in NestedArray$set()")
       }
 
+      # Keep the chunk's storage type. Without this, `[<-` promotes an
+      # integer or logical chunk to double when value_data is double, and
+      # flatten_to_raw() then writes the doubles with writeBin(size = 4) as
+      # float32 bit patterns (or stops for size 2).
+      target <- typeof(self$data)
+      if (!inherits(self$data, "integer64") && !inherits(value_data, "integer64") &&
+          target %in% c("logical", "integer", "double") &&
+          (is.numeric(value_data) || is.logical(value_data)) &&
+          typeof(value_data) != target) {
+        storage.mode(value_data) <- target
+      }
+
       # Only set values if the array is not meant to be empty.
       if(sum(length(value_data)) > 0 || sum(dim(value_data)) > 0) {
         self$data <- do.call("[<-", c(list(self$data), selection_list, list(value = value_data)))

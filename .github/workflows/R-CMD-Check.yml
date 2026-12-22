@@ -27,6 +27,7 @@ jobs:
       _R_CHECK_TESTS_NLINES_: 0
       NOT_CRAN: true
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: true
+      PIZZARR_FEATURES: ${{ matrix.config.features }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,6 +35,9 @@ jobs:
           - {os: macos-latest,   r: 'release'}
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest,   r: 'release'}
+          # The default features include icechunk (IcechunkStore); keep one
+          # build without it, as with a rustc older than icechunk needs.
+          - {os: ubuntu-latest,   r: 'release', features: 's3,gcs'}
     steps:
       - uses: actions/checkout@v3
 
@@ -71,6 +75,8 @@ jobs:
       - name: Test coverage
         run: covr::codecov()
         shell: Rscript {0}
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
         
       - name: Setup tmate session
         uses: mxschmitt/action-tmate@v3

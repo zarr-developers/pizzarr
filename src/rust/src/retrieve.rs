@@ -8,6 +8,7 @@
 use std::ops::Range;
 
 use extendr_api::prelude::*;
+use extendr_api::{rtype_to_sxp, AsTypedSlice};
 use zarrs::array::ArraySubset;
 use zarrs_codec::CodecOptions;
 
@@ -134,38 +135,35 @@ fn dispatch_retrieve(
     store_url: &str,
     array_path: &str,
 ) -> std::result::Result<Robj, PizzarrError> {
-    // Macro: retrieve, transpose C→F, widen to f64 for R.
-    macro_rules! retrieve_as_double {
-        ($t:ty) => {{
+    // Macro: retrieve as the stored type, then write it into a freshly
+    // allocated R vector in one fused, parallel pass that does both the
+    // C-order to F-order transpose and the widening to the R type. The R
+    // vector is allocated on this (the R main) thread; the rayon workers
+    // only write into its data slice and never call the R API.
+    macro_rules! retrieve_into_r {
+        ($t:ty, $rtype:expr, $slice:ident, $conv:expr) => {{
             let raw: Vec<$t> = retrieve_with_opts(array, subset, opts, store_url, array_path)?;
-            let transposed = transpose::c_to_f_order(&raw, shape);
-            let widened: Vec<f64> = transposed.into_iter().map(|v| v as f64).collect();
-            Ok(widened.into_robj())
+            let mut robj = Robj::alloc_vector(rtype_to_sxp($rtype), raw.len());
+            let out = robj.$slice().expect("freshly allocated R vector");
+            transpose::c_to_f_into(&raw, shape, out, $conv);
+            Ok(robj)
         }};
     }
-
-    // Macro: retrieve, transpose C→F, widen to i32 for R.
+    macro_rules! retrieve_as_double {
+        ($t:ty) => {
+            retrieve_into_r!($t, Rtype::Doubles, as_real_slice_mut, |v: $t| v as f64)
+        };
+    }
     macro_rules! retrieve_as_integer {
-        ($t:ty) => {{
-            let raw: Vec<$t> = retrieve_with_opts(array, subset, opts, store_url, array_path)?;
-            let transposed = transpose::c_to_f_order(&raw, shape);
-            let widened: Vec<i32> = transposed.into_iter().map(|v| v as i32).collect();
-            Ok(widened.into_robj())
-        }};
+        ($t:ty) => {
+            retrieve_into_r!($t, Rtype::Integers, as_integer_slice_mut, |v: $t| v as i32)
+        };
     }
 
     match family {
-        RTypeFamily::Double => {
-            let data: Vec<f64> = retrieve_with_opts(array, subset, opts, store_url, array_path)?;
-            let data = transpose::c_to_f_order(&data, shape);
-            Ok(data.into_robj())
-        }
+        RTypeFamily::Double => retrieve_as_double!(f64),
         RTypeFamily::Float32AsDouble => retrieve_as_double!(f32),
-        RTypeFamily::Integer => {
-            let data: Vec<i32> = retrieve_with_opts(array, subset, opts, store_url, array_path)?;
-            let data = transpose::c_to_f_order(&data, shape);
-            Ok(data.into_robj())
-        }
+        RTypeFamily::Integer => retrieve_as_integer!(i32),
         RTypeFamily::Int16AsInteger => retrieve_as_integer!(i16),
         RTypeFamily::Int8AsInteger => retrieve_as_integer!(i8),
         RTypeFamily::Uint8AsInteger => retrieve_as_integer!(u8),
@@ -175,9 +173,10 @@ fn dispatch_retrieve(
         RTypeFamily::Uint64AsDouble => retrieve_as_double!(u64),
         RTypeFamily::Logical => {
             let raw: Vec<bool> = retrieve_with_opts(array, subset, opts, store_url, array_path)?;
-            let transposed = transpose::c_to_f_order(&raw, shape);
-            let logical: Vec<Rbool> = transposed.into_iter().map(Rbool::from).collect();
-            Ok(logical.into_robj())
+            let mut robj = Robj::alloc_vector(rtype_to_sxp(Rtype::Logicals), raw.len());
+            let out: &mut [Rbool] = robj.as_typed_slice_mut().expect("freshly allocated R vector");
+            transpose::c_to_f_into(&raw, shape, out, Rbool::from);
+            Ok(robj)
         }
     }
 }

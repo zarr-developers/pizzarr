@@ -36,6 +36,20 @@ can_use_zarrs <- function(indexer, store) {
   }, logical(1)))
 }
 
+# The bridge carries 8-byte integers as R doubles, which drops the
+# integer64 class on read and misreads integer64 bit patterns on write.
+# Those dtypes stay on the R-native path.
+zarrs_dtype_ok <- function(dtype) {
+  !(dtype$basic_type %in% c("i", "u") && dtype$num_bytes == 8)
+}
+
+# Message for a sharded array whose selection or store zarrs cannot take.
+sharded_selection_error <- function() {
+  paste0("UnsupportedOperation(sharded arrays are read and written through ",
+         "zarrs only: use a file, HTTP, S3 or GCS store and contiguous ",
+         "slices or integer indices)")
+}
+
 #' Check whether the zarrs write path can handle this selection
 #'
 #' Same eligibility as read. Separate function for future extensibility
@@ -50,6 +64,7 @@ can_use_zarrs_write <- function(indexer, store) {
   if (inherits(store, "HttpStore")) return(FALSE)
   if (inherits(store, "S3Store")) return(FALSE)
   if (inherits(store, "GcsStore")) return(FALSE)
+  if (inherits(store, "IcechunkStore")) return(FALSE)  # read-only
   can_use_zarrs(indexer, store)
 }
 
@@ -70,6 +85,7 @@ can_use_zarrs_create <- function(store, dtype) {
   if (inherits(store, "HttpStore")) return(FALSE)  # read-only
   if (inherits(store, "S3Store")) return(FALSE)  # read-only for now
   if (inherits(store, "GcsStore")) return(FALSE)  # read-only for now
+  if (inherits(store, "IcechunkStore")) return(FALSE)  # read-only
   if (dtype$is_object) return(FALSE)
   if (dtype$basic_type %in% c("S", "U")) return(FALSE)
   TRUE

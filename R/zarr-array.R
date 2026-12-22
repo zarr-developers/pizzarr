@@ -92,6 +92,10 @@ ZarrArray <- R6::R6Class("ZarrArray",
     # dimension_names: character vector or NULL. Named dimensions (V3 only).
     #' @keywords internal
     dimension_names = NULL,
+    # sharded: TRUE when the V3 codecs include sharding_indexed. Reads and
+    # writes then go through zarrs only.
+    #' @keywords internal
+    sharded = FALSE,
     # vindex Shortcut for vectorized (inner) indexing, supporting coordinate-style selection using integer arrays.
     #' @keywords internal
     vindex = NULL,
@@ -219,6 +223,7 @@ ZarrArray <- R6::R6Class("ZarrArray",
       private$compressor <- codec_result$compressor
       private$filters <- codec_result$filters
       private$order <- codec_result$order
+      private$sharded <- codec_result$sharded
 
       # --- dtype ---
       # V3 uses string names like "float64"; convert to V2 numpy-style
@@ -280,6 +285,11 @@ ZarrArray <- R6::R6Class("ZarrArray",
       }
 
       if (!is.null(private$zarr_format) && private$zarr_format == 3L) {
+        # The rebuilt codecs would drop sharding_indexed.
+        if (private$sharded) {
+          stop("UnsupportedOperation(metadata of a sharded array cannot be ",
+               "rewritten by pizzarr)")
+        }
         # V3: rebuild and rewrite zarr.json with updated metadata
         v3_meta <- create_v3_array_meta(
           shape = private$shape,
@@ -495,19 +505,27 @@ ZarrArray <- R6::R6Class("ZarrArray",
       }
 
       # --- zarrs fast path ---
-      if (can_use_zarrs(indexer, private$store)) {
+      if (can_use_zarrs(indexer, private$store) &&
+          zarrs_dtype_ok(private$dtype)) {
         ranges <- selection_to_ranges(indexer)
         store_id <- private$store$get_store_identifier()
+        zarrs_path <- if (is_na(private$path)) "" else private$path
         ct <- getOption("pizzarr.concurrent_target", NULL)
-        result <- tryCatch(
-          zarrs_get_subset(store_id, private$path, ranges, ct),
-          error = function(e) NULL
-        )
+        result <- if (private$sharded) {
+          zarrs_get_subset(store_id, zarrs_path, ranges, ct)
+        } else {
+          tryCatch(
+            zarrs_get_subset(store_id, zarrs_path, ranges, ct),
+            error = function(e) NULL
+          )
+        }
         if (!is.null(result)) {
           # zarrs returns flat F-order data (transposed in Rust).
           # Reshape directly into R array with correct dims.
           zarrs_shape <- vapply(ranges, function(r) r[2L] - r[1L], integer(1))
-          arr <- array(result$data, dim = zarrs_shape)
+          # Set dim in place: array() would copy the whole vector again.
+          arr <- result$data
+          dim(arr) <- zarrs_shape
           # Squeeze scalar dims (IntDimIndexer) to match out_shape.
           # Only apply when out_shape has fewer dims (length-1 dims dropped).
           os <- unlist(out_shape)
@@ -519,6 +537,7 @@ ZarrArray <- R6::R6Class("ZarrArray",
         }
         # zarrs failed — fall through to R-native path
       }
+      if (private$sharded) stop(sharded_selection_error())
 
       # --- R-native path ---
       parts <- indexer$iter()
@@ -638,9 +657,11 @@ ZarrArray <- R6::R6Class("ZarrArray",
         }
 
         # --- zarrs write fast path ---
-        if (can_use_zarrs_write(indexer, private$store)) {
+        if (can_use_zarrs_write(indexer, private$store) &&
+            zarrs_dtype_ok(private$dtype)) {
           ranges <- selection_to_ranges(indexer)
           store_id <- private$store$get_store_identifier()
+          zarrs_path <- if (is_na(private$path)) "" else private$path
           ct <- getOption("pizzarr.concurrent_target", NULL)
           # Extract flat data from value
           if (inherits(value, "NestedArray")) {
@@ -652,13 +673,18 @@ ZarrArray <- R6::R6Class("ZarrArray",
           }
           # Rust handles F→C transpose internally; just flatten.
           # Shape is passed via ranges so Rust knows the dimensions.
-          result <- tryCatch(
-            zarrs_set_subset(store_id, private$path, ranges, write_data, ct),
-            error = function(e) NULL
-          )
+          result <- if (private$sharded) {
+            zarrs_set_subset(store_id, zarrs_path, ranges, write_data, ct)
+          } else {
+            tryCatch(
+              zarrs_set_subset(store_id, zarrs_path, ranges, write_data, ct),
+              error = function(e) NULL
+            )
+          }
           if (isTRUE(result)) return(invisible(NULL))
           # zarrs failed — fall through to R-native path
         }
+        if (private$sharded) stop(sharded_selection_error())
 
         parts <- indexer$iter()
         for(proj in parts) {

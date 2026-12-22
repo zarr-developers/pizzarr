@@ -51,9 +51,9 @@ Both sources serve the same release version. The r-universe build distributes
 pre-compiled binaries for Windows and macOS — no Rust toolchain needed.
 
 The r-universe binaries compile the zarrs backend with local filesystem I/O,
-synchronous HTTP reads, gzip/zstd/blosc codecs, sharding, and S3/GCS cloud
-store support via `object_store`. Any build that compiles Rust enables these
-features by default. To compile with a different feature set, set
+synchronous HTTP reads, gzip/zstd/blosc codecs, sharding, S3/GCS cloud
+store support via `object_store`, and Icechunk repositories (`IcechunkStore`).
+Any build that compiles Rust enables these features by default. To compile with a different feature set, set
 `PIZZARR_FEATURES` explicitly (see below).
 
 `pizzarr_compiled_features()` lists what the zarrs backend provides, and
@@ -80,10 +80,16 @@ The build system uses two environment variables to control compilation:
   skips link-time optimization and does not strip symbols. Use this during
   active development on the Rust code.
 - **`PIZZARR_FEATURES`** — a comma-separated list of extra Cargo features.
-  When unset, the build defaults to `s3,gcs` (S3 and GCS cloud store support
-  via `object_store` and `tokio`, which also pulls in blosc and sharding).
-  Set this explicitly to override — e.g., `PIZZARR_FEATURES=none` for Cargo's
-  default features only, or `PIZZARR_FEATURES=s3` for S3 without GCS.
+  When unset, the build defaults to `s3,gcs,icechunk`: S3 and GCS cloud
+  store support via `object_store` and `tokio` (which also pulls in blosc and
+  sharding), and the `icechunk` feature for reading Icechunk repositories
+  (`IcechunkStore`). The `icechunk` feature needs rustc >= 1.95 and a C
+  compiler (for `aws-lc-sys`), roughly doubles the Rust build time and adds
+  about 9 MB to the installed package; with an older rustc the default build
+  leaves it out. Set this explicitly to override — e.g.,
+  `PIZZARR_FEATURES=s3,gcs` to build without Icechunk,
+  `PIZZARR_FEATURES=none` for Cargo's default features only, or
+  `PIZZARR_FEATURES=s3` for S3 without GCS.
 
 A release build (no `DEBUG`) uses LTO, single codegen unit, and symbol
 stripping — fast at runtime but takes several minutes to compile from scratch.

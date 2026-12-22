@@ -1,7 +1,7 @@
 Package: pizzarr
 Type: Package
 Title: Slice into 'Zarr' Arrays
-Version: 0.2.2
+Version: 0.3.0
 Authors@R: c(
     person(given = "David",
            family = "Blodgett",
@@ -21,6 +21,24 @@ Authors@R: c(
       email = "artur-man@hotmail.com",
       role = c("aut"), 
       comment = c(ORCID = "0000-0002-0441-9517")),
+    person(
+      given = "Joe",
+      family = "Hamman",
+      email = "joe@earthmover.io",
+      role = c("ctb"),
+      comment = c(ORCID = "0000-0001-7479-8439")),
+    person(
+      given = "Brayden",
+      family = "Youngberg",
+      email = "bjyberg1@gmail.com",
+      role = c("ctb"),
+      comment = c(ORCID = "0009-0008-0103-0208")),
+    person(
+      given = "Michael",
+      family = "Sumner",
+      email = "mdsumner@gmail.com",
+      role = c("ctb"),
+      comment = c(ORCID = "0000-0002-2471-7511")),
     person(given = "zarr-developers", role = "cph")
   )
 Description: An implementation of chunked, compressed,

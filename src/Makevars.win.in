@@ -3,7 +3,9 @@ TARGET = $(subst 64,x86_64,$(subst 32,i686,$(WIN)))-pc-windows-gnu
 TARGET_DIR = ./rust/target
 LIBDIR = $(TARGET_DIR)/$(TARGET)/@LIBDIR@
 STATLIB = $(LIBDIR)/libpizzarr.a
-PKG_LIBS = -L$(LIBDIR) -lpizzarr -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lstdc++ -Wl,--allow-multiple-definition
+BLOSC_PTHREAD_SYMBOLS = pthread_create pthread_cond_init pthread_cond_destroy \
+	pthread_cond_wait pthread_cond_signal pthread_cond_broadcast
+PKG_LIBS = -L$(LIBDIR) -lpizzarr -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lstdc++
 
 all: $(SHLIB) rust_clean
 
@@ -28,6 +30,15 @@ $(STATLIB):
 	export CARGO_HOME=$(CARGOTMP) && \
 	export LIBRARY_PATH="$(LIBRARY_PATH);$(CURDIR)/$(TARGET_DIR)/libgcc_mock" && \
 	RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" cargo build @CRAN_FLAGS@ @CARGO_FEATURES@ --target=$(TARGET) --lib @PROFILE@ --manifest-path=rust/Cargo.toml --target-dir=$(TARGET_DIR)
+
+	# c-blosc (blosc-src) compiles its own Win32 pthread emulation, whose global
+	# pthread_create and pthread_cond_* would clash with MinGW's winpthreads (used by
+	# other C dependencies, such as aws-lc). Make them local to blosc's object file.
+	cd $(LIBDIR) && for o in $$(ar t libpizzarr.a | grep -E '(^|-)blosc\.o$$'); do \
+		ar x libpizzarr.a $$o && \
+		objcopy $(foreach s,$(BLOSC_PTHREAD_SYMBOLS),--localize-symbol=$(s)) $$o && \
+		ar r libpizzarr.a $$o && rm -f $$o || exit 1; \
+	done
 
 	# Always clean up CARGOTMP
 	rm -Rf $(CARGOTMP);

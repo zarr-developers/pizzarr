@@ -25,3 +25,4 @@ CONTRIBUTING.md
 ^src/rust/target$
 ^src/Makevars$
 ^src/Makevars\.win$
+-plan\.md$

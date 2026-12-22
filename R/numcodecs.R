@@ -789,7 +789,17 @@ resolve_v3_codecs <- function(codecs_list) {
     config <- codec_entry$configuration
     if (is.null(config)) config <- list()
 
-    if (codec_name == "vlen-utf8") {
+    if (codec_name == "sharding_indexed") {
+      # Shards are read and written by zarrs only. The inner codecs still
+      # set endian/order/dtype for the R side.
+      if (!isTRUE(.pizzarr_env$zarrs_available)) {
+        stop("UnsupportedCodecError(sharding_indexed requires the zarrs ",
+             "backend; install pizzarr from r-universe)")
+      }
+      inner <- resolve_v3_codecs(config$codecs)
+      inner$sharded <- TRUE
+      return(inner)
+    } else if (codec_name == "vlen-utf8") {
       # array-to-bytes codec for data_type "string"; the V2 equivalent is
       # dtype "|O" with a VLenUtf8 object codec in filters.
       array_to_bytes <- VLenUtf8Codec$new()
@@ -850,7 +860,8 @@ resolve_v3_codecs <- function(codecs_list) {
     compressor = compressor,
     filters = filters,
     endian = endian,
-    order = order
+    order = order,
+    sharded = FALSE
   )
 }
 

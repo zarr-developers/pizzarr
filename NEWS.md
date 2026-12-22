@@ -1,3 +1,55 @@
+# pizzarr 0.3.0
+
+(developed with the assistance of Claude Opus 5.5)
+
+## Icechunk
+
+* New `IcechunkStore` reads [Icechunk](https://icechunk.io) repositories at a
+  branch, tag or snapshot, from local paths and `file://`, `s3://`, `gs://`
+  and `https://` URLs (@jhamman, #197). The store is read-only and works with
+  `zarr_open()`, `zarr_open_group()` and `zarr_open_array()`. Virtual chunks
+  are read only from the locations passed in `virtual_chunk_containers`.
+* The r-universe binaries include it. The CRAN and WebR builds are pure R and
+  do not; there, `IcechunkStore$new()` raises an error that points to
+  r-universe. `pizzarr_compiled_features()` reports `"icechunk"` when it is
+  compiled in. `vignette("zarrs-backend")` covers source builds.
+
+## zarrs backend
+
+* `zarr_open()` and `zarr_open_array()` open V3 arrays that use the
+  `sharding_indexed` codec and read and write them through zarrs (#198).
+  Sharded arrays go through zarrs only: opening one without zarrs stops with
+  an error, as do selections zarrs cannot take (step > 1, fancy indexing,
+  `MemoryStore`) and metadata rewrites.
+* Arrays at the root of a store now use zarrs. Their path was `NA` and the
+  resulting error was swallowed by the R-native fallback. 8-byte integer
+  arrays stay on the R-native path, which keeps the `integer64` class.
+* zarrs reads convert to R faster and with less memory: about 11x faster for
+  a 125M-element float32 read on 4 cores (@mdsumner, #200).
+* On Windows, builds that include icechunk crashed when R exited, because
+  c-blosc's pthread emulation replaced MinGW's. It is now local to c-blosc.
+* `Cargo.lock`: `serde_json` and `rustls-webpki` updated, clearing
+  RUSTSEC-2026-0382, -0649, -0650 and -0659. `rustls` 0.23.45 -> 0.23.49
+  clears four advisories in the TLS client used for HTTPS, S3 and GCS reads
+  (GHSA-c8m5-c952-6cm4, GHSA-h2v8-394m-p7vv, GHSA-w44r-93j7-qv28,
+  GHSA-vp88-798v-h67f).
+
+## HTTP
+
+* `HttpStore` reads V3 inline consolidated metadata from the root `zarr.json`,
+  so groups can be listed and child metadata read without further requests
+  (@bjyberg, #195).
+* `HttpStore` reported every chunk key as missing on a consolidated store,
+  because consolidated metadata lists metadata files only. Chunk keys are now
+  checked over HTTP.
+
+## R-native writer
+
+* Writing double values into an integer array corrupted chunks that the
+  write only partly covered, such as edge chunks: 4-byte integers were stored
+  as float32 bit patterns and 2-byte integers stopped with "size 2 is
+  unknown". The values are now stored as integers (@mdsumner, #202).
+
 # pizzarr 0.2.2
 
 (developed with the assistance of Claude Opus 5.5)
